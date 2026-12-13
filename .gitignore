@@ -1,0 +1,12 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# The depth model is downloaded at build time (see app/build.gradle.kts).
+app/src/main/assets/models/*.onnx

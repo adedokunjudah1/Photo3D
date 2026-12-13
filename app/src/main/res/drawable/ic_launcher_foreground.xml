@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A tilted sculpted plate with a raised middle: the app mark. -->
+    <path
+        android:fillColor="#1E2630"
+        android:pathData="M30,42 L60,30 L78,40 L48,52 Z" />
+    <path
+        android:fillColor="#7EF0C4"
+        android:pathData="M48,52 L78,40 L78,68 L48,80 Z" />
+    <path
+        android:fillColor="#3FCE9A"
+        android:pathData="M30,42 L48,52 L48,80 L30,70 Z" />
+    <path
+        android:fillColor="#0D1117"
+        android:pathData="M52,49 L67,43 L67,55 L52,61 Z" />
+</vector>
