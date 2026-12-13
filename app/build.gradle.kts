@@ -66,6 +66,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Signed with the standard debug key so the CI artifact installs on a phone.
+            // Replace with your own keystore before publishing to a store.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
