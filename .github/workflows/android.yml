@@ -105,11 +105,22 @@ jobs:
       - name: Build debug and release APKs
         run: gradle --no-daemon --stacktrace assembleDebug assembleRelease
 
+      # No silent debug-key release: if the keystore came in, the APK must use it.
       - name: Check the release signature
         run: |
           set -euo pipefail
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
           apk="$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n1)"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk" | head -n 6
+          "$apksigner" verify --print-certs "$apk" | head -n 6
+          dn="$("$apksigner" verify --print-certs "$apk" | grep -m1 'certificate DN' || true)"
+          if [ -n "${PHOTO3D_KEYSTORE:-}" ]; then
+            case "$dn" in
+              *"CN=Photo3D"*) echo "Release APK is signed with the Photo3D key." ;;
+              *) echo "::error::The keystore is present but the APK is not signed with it. $dn" ; exit 1 ;;
+            esac
+          else
+            echo "::warning::No keystore secret. This APK is signed with the debug key and cannot update an installed release build."
+          fi
 
       - name: List APKs
         run: ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
