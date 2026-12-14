@@ -114,11 +114,27 @@ jobs:
       - name: List APKs
         run: ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
 
+      # One file per phone type, with the version in the name. No zip file.
+      - name: Name the release APKs
+        run: |
+          set -euo pipefail
+          version="$(grep -E '^VERSION_NAME=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="app/build/outputs/apk/release/app-${abi}-release.apk"
+            if [ ! -f "$src" ]; then
+              echo "::error::Missing release APK for $abi"
+              exit 1
+            fi
+            cp "$src" "dist/Photo3D-${version}-${abi}.apk"
+          done
+          ls -lh dist
+
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: photo3d-apks
-          path: app/build/outputs/apk/**/*.apk
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -146,16 +162,42 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: photo3d-apks
-          path: apks
+          path: dist
 
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          ls -R apks
-          find apks -name '*.apk' -exec cp {} . \;
-          gh release create "$GITHUB_REF_NAME" ./*.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Photo3D $GITHUB_REF_NAME" \
-            --generate-notes
+          ls -lh dist
+          version="$GITHUB_REF_NAME"
+          version="${version#v}"
+
+          cat > notes.md <<EOF
+          Signed Photo3D $version.
+
+          **Download one file only, for your phone:**
+
+          | Your phone | File |
+          | --- | --- |
+          | Almost all phones from 2018 and newer (64-bit ARM) | Photo3D-$version-arm64-v8a.apk |
+          | Older 32-bit phones | Photo3D-$version-armeabi-v7a.apk |
+          | Emulator on a computer, or an Intel tablet | Photo3D-$version-x86_64.apk |
+
+          Not sure which one? Use **arm64-v8a** first. If Android says
+          "app not installed", try **armeabi-v7a**.
+
+          The files are not zipped. Tap the file you need, then open it to install.
+          Uninstall an older Photo3D first: the signing key changed in 1.1.0.
+          EOF
+
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Photo3D $GITHUB_REF_NAME" \
+              --notes-file notes.md \
+              --latest
+          fi

@@ -64,20 +64,35 @@ object ImageLoader {
         )
 
         var lastError: Throwable? = null
-        for (attempt in attempts) {
+        val reasons = mutableListOf<String>()
+        for ((index, attempt) in attempts.withIndex()) {
             try {
-                attempt()?.use { input ->
+                val stream = attempt()
+                if (stream == null) {
+                    reasons += "open ${index + 1}: the app gave no data"
+                    continue
+                }
+                stream.use { input ->
                     file.outputStream().use { output -> input.copyTo(output, 1 shl 16) }
                 }
                 if (file.length() > 0L) return file
+                reasons += "open ${index + 1}: the file was empty (0 bytes)"
             } catch (t: Throwable) {
                 lastError = t
+                reasons += "open ${index + 1}: ${t.message ?: t.javaClass.simpleName}"
             }
         }
 
         file.delete()
         throw IllegalStateException(
-            "This app could not open that photo. Pick it again, or tap Browse files.",
+            buildString {
+                append("This app could not read the photo. ")
+                append("Pick it again, or tap Browse files.")
+                if (reasons.isNotEmpty()) {
+                    append("\n\nWhat failed:")
+                    reasons.forEach { append("\n• $it") }
+                }
+            },
             lastError,
         )
     }
@@ -98,7 +113,9 @@ object ImageLoader {
                 val width = info.size.width
                 val height = info.size.height
                 if (width < 8 || height < 8) {
-                    throw IllegalStateException("This image is too small to sculpt.")
+                    throw IllegalStateException(
+                        "This image is too small to sculpt (${width}×${height} pixels).",
+                    )
                 }
                 val longest = max(width, height)
                 if (longest > maxSide) {
@@ -110,8 +127,11 @@ object ImageLoader {
                 }
             }
         } catch (t: Throwable) {
+            if (t is IllegalStateException && t.message?.startsWith("This image is too small") == true) throw t
             throw IllegalStateException(
-                "This file is not a photo. Use a JPG, PNG or WebP photo.",
+                "Android could not decode this file as a photo: " +
+                    (t.message ?: t.javaClass.simpleName) +
+                    ". Use a JPG, PNG or WebP photo.",
                 t,
             )
         }
@@ -122,7 +142,9 @@ object ImageLoader {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth < 8 || bounds.outHeight < 8) {
-            throw IllegalStateException("This image is too small to sculpt.")
+            throw IllegalStateException(
+                "This image is too small to sculpt (${bounds.outWidth}×${bounds.outHeight} pixels).",
+            )
         }
 
         var sample = 1
@@ -133,7 +155,10 @@ object ImageLoader {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = BitmapFactory.decodeFile(file.absolutePath, options)
-            ?: throw IllegalStateException("This file is not a photo. Use a JPG, PNG or WebP photo.")
+            ?: throw IllegalStateException(
+                "Android could not decode this file (${file.length()} bytes). " +
+                    "Use a JPG, PNG or WebP photo.",
+            )
 
         val rotation = runCatching {
             when (ExifInterface(file.absolutePath).getAttributeInt(
