@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Isometric block: the mark used on the splash screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#7EF0C4"
+        android:pathData="M54,30 L74,41 L54,52 L34,41 Z" />
+    <path
+        android:fillColor="#159C78"
+        android:pathData="M34,41 L54,52 L54,76 L34,65 Z" />
+    <path
+        android:fillColor="#41C79C"
+        android:pathData="M74,41 L54,52 L54,76 L74,65 Z" />
+</vector>

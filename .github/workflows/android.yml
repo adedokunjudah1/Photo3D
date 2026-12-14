@@ -62,6 +62,35 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      # The keystore arrives as a base64 secret, so no key material is in the repo.
+      # Without the secret the build still runs and signs with the debug key.
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PHOTO3D_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::PHOTO3D_KEYSTORE_BASE64 is not set. The release APK will use the debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/photo3d-release.jks"
+          echo "PHOTO3D_KEYSTORE=$RUNNER_TEMP/photo3d-release.jks" >> "$GITHUB_ENV"
+
+      - name: Pass the signing secrets to Gradle
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.PHOTO3D_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHOTO3D_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PHOTO3D_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "::warning::Release signing secrets are not set."
+            exit 0
+          fi
+          echo "PHOTO3D_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "PHOTO3D_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "PHOTO3D_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -75,6 +104,12 @@ jobs:
 
       - name: Build debug and release APKs
         run: gradle --no-daemon --stacktrace assembleDebug assembleRelease
+
+      - name: Check the release signature
+        run: |
+          set -euo pipefail
+          apk="$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n1)"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk" | head -n 6
 
       - name: List APKs
         run: ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release

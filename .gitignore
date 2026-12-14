@@ -10,3 +10,9 @@ captures/
 
 # The depth model is downloaded at build time (see app/build.gradle.kts).
 app/src/main/assets/models/*.onnx
+
+# Release signing material never goes into git.
+keystore.properties
+*.jks
+*.keystore
+release/
