@@ -1,10 +1,33 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Version numbers live in gradle.properties, so a release is one edit.
+val appVersionCode = (providers.gradleProperty("VERSION_CODE").orNull ?: "1").toIntOrNull() ?: 1
+val appVersionName = providers.gradleProperty("VERSION_NAME").orNull ?: "1.0"
+
+// Release signing: keystore.properties (local) or PHOTO3D_* environment variables (CI).
+// The keystore file and its passwords are never committed.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun signingValue(property: String, env: String): String? =
+    System.getenv(env)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(property)?.takeIf { it.isNotBlank() }
+
+val releaseStorePassword = signingValue("storePassword", "PHOTO3D_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "PHOTO3D_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "PHOTO3D_KEY_PASSWORD") ?: releaseStorePassword
+val releaseKeyFile = signingValue("storeFile", "PHOTO3D_KEYSTORE")
+    ?.let { rootProject.file(it) }
+    ?.takeIf { it.exists() && !releaseStorePassword.isNullOrBlank() && !releaseKeyAlias.isNullOrBlank() }
 
 // The depth model is open source (Depth Anything V2, small, int8) and is fetched at
 // build time so the repository stays small. If the download fails the build continues:
@@ -40,8 +63,8 @@ android {
         applicationId = "com.photo3d.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         resourceConfigurations += listOf("en")
     }
 
@@ -52,6 +75,17 @@ android {
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = false
+        }
+    }
+
+    signingConfigs {
+        if (releaseKeyFile != null) {
+            create("release") {
+                storeFile = releaseKeyFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -66,9 +100,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Signed with the standard debug key so the CI artifact installs on a phone.
-            // Replace with your own keystore before publishing to a store.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use the real release key when keystore.properties or the PHOTO3D_* secrets exist.
+            // Without a key the APK is signed with the debug key so it still installs.
+            signingConfig = if (releaseKeyFile != null) {
+                logger.lifecycle("Release signing: own key (${releaseKeyFile.name})")
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("Release signing: debug key. Add keystore.properties or the PHOTO3D_* secrets.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -109,6 +149,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
