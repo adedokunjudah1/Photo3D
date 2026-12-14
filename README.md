@@ -50,8 +50,22 @@ Or push a tag and let the workflow publish the APKs:
 git tag v1.1.0 && git push origin v1.1.0
 ```
 
-GitHub Actions builds `main`, pull requests and tags. On a tag it also creates a
-GitHub release with the APKs attached.
+GitHub Actions builds `main`, pull requests and tags. On a tag it creates a GitHub
+release with **one APK per phone type**, already named with the version. The release
+files are not zipped, so a user downloads only the file for their phone:
+
+| Phone | File |
+| --- | --- |
+| Almost all phones from 2018 and newer (64-bit ARM) | `Photo3D-<version>-arm64-v8a.apk` |
+| Older 32-bit phones | `Photo3D-<version>-armeabi-v7a.apk` |
+| Emulator on a computer, Intel tablet | `Photo3D-<version>-x86_64.apk` |
+
+## When a photo does not import
+
+The app does not hide the reason. A failed import opens a dialog with the real
+cause, for example "Permission denied" or "no data", plus the link, the phone model,
+Android version and app version. **Copy** puts that text on the clipboard, so the
+user can send it back.
 
 ## Versions
 
