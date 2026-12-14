@@ -26,6 +26,13 @@ class DepthEstimator(private val context: Context) {
 
     private var session: OrtSession? = null
 
+    /** Loads the model now, so the first photo is quick. */
+    @Synchronized
+    fun warmUp() {
+        ensureSession { _, _ -> }
+    }
+
+    @Synchronized
     fun estimate(bitmap: Bitmap, onStep: (String, Float?) -> Unit): DepthMap {
         return try {
             modelDepth(bitmap, onStep)
