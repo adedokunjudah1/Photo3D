@@ -1,5 +1,8 @@
 package com.photo3d.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.photo3d.app.depth.DepthEngine
 import com.photo3d.app.export.Exporter
 import com.photo3d.app.image.ImageLoader
+import com.photo3d.app.image.PhotoImportError
 import com.photo3d.app.mesh.DepthMap
 import com.photo3d.app.mesh.Mesh
 import com.photo3d.app.mesh.MeshBuilder
@@ -91,6 +96,8 @@ fun Photo3DScreen() {
     var pedestal by remember { mutableStateOf(true) }
     var viewer by remember { mutableStateOf<GlViewer?>(null) }
     var depthLabel by remember { mutableStateOf("") }
+    // Full text of the last failure, shown in a dialog so the cause is never hidden.
+    var failure by remember { mutableStateOf<String?>(null) }
 
     // One engine for the whole app; the model is loaded once.
     val estimator = remember { DepthEngine.of(context) }
@@ -120,7 +127,7 @@ fun Photo3DScreen() {
                     sculpt = result
                     depthLabel = result.depth.mode
                 } catch (t: Throwable) {
-                    say(t.message ?: "Could not read that photo.")
+                    failure = PhotoImportError.describe(context, uri, t)
                 } finally {
                     busy = null
                     progress = -1f
@@ -300,6 +307,51 @@ fun Photo3DScreen() {
             Spacer(Modifier.height(Space.m))
         }
 
+        failure?.let { text ->
+            AlertDialog(
+                onDismissRequest = { failure = null },
+                containerColor = Pal.Panel,
+                title = {
+                    Text(
+                        "Photo import failed",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Pal.TextPrimary,
+                    )
+                },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            "This is the real reason. Send this text if you need help.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.TextSecondary,
+                        )
+                        Spacer(Modifier.height(Space.m))
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.TextPrimary,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            copyToClipboard(context, text)
+                            failure = null
+                            say("Error text copied")
+                        },
+                        modifier = Modifier.heightIn(min = Sizes.touch),
+                    ) { Text("Copy") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { failure = null },
+                        modifier = Modifier.heightIn(min = Sizes.touch),
+                    ) { Text("Close") }
+                },
+            )
+        }
+
         if (busy != null) {
             Surface(color = Color(0xE60A0B0E), modifier = Modifier.fillMaxSize()) {
                 Column(
@@ -327,6 +379,11 @@ fun Photo3DScreen() {
             }
         }
     }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("Photo3D error", text))
 }
 
 @Composable
