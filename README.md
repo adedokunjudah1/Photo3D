@@ -8,11 +8,14 @@ sculpture you can turn, then you export it as OBJ or STL.
   No server, no API key, no account.
 - OpenGL ES 3 viewer with a matte clay material, auto-spin, drag to turn, pinch to zoom.
 - Export: **OBJ** (`model.obj` + `model.mtl` + `texture.png` in one ZIP) and **STL** (binary).
+- Splash screen while the depth model loads, dark design tokens, and 48 dp touch targets.
+- One code path for Android 8 to Android 16. The photo picker falls back to the system
+  file picker on older phones, and "Browse files" is always there.
 
 ## How the model is made
 
 1. The photo is decoded (JPG, PNG or WebP), turned upright with EXIF data, and capped at 1600 px.
-2. The depth model reads the photo at 518 x 518 and gives one depth value per pixel.
+2. The depth model reads the photo at 518 × 518 and gives one depth value per pixel.
 3. The values are stretched to the full range, faded at the frame edge, and smoothed.
 4. The mesh is built as a closed shell:
    - a front surface pushed forward by the depth,
@@ -44,13 +47,54 @@ adb install app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 Or push a tag and let the workflow publish the APKs:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 GitHub Actions builds `main`, pull requests and tags. On a tag it also creates a
-GitHub release with the APKs attached. The release APK is signed with the debug key
-so it can be installed directly; add your own keystore in `app/build.gradle.kts`
-before you publish to a store.
+GitHub release with the APKs attached.
+
+## Versions
+
+Version numbers are in `gradle.properties`:
+
+```properties
+VERSION_CODE=2
+VERSION_NAME=1.1.0
+```
+
+Bump both for every release. `VERSION_CODE` must always go up.
+
+## Release signing
+
+The release APK is signed with your own key when the key is found. The key and its
+passwords never go into git: `keystore.properties`, `*.jks` and `release/` are
+ignored.
+
+Local build:
+
+```properties
+# keystore.properties, next to settings.gradle.kts
+storeFile=release/photo3d-release.jks
+storePassword=…
+keyAlias=photo3d
+keyPassword=…
+```
+
+GitHub Actions reads these repository secrets instead:
+
+| Secret | Value |
+| --- | --- |
+| `PHOTO3D_KEYSTORE_BASE64` | the keystore file, base64 encoded (`base64 -w0 release/photo3d-release.jks`) |
+| `PHOTO3D_KEYSTORE_PASSWORD` | the keystore password |
+| `PHOTO3D_KEY_ALIAS` | `photo3d` |
+| `PHOTO3D_KEY_PASSWORD` | the key password |
+
+If the secrets are missing the build still runs and signs with the debug key, and the
+workflow prints a warning. Check the signature with:
+
+```bash
+apksigner verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk
+```
 
 ## Files
 
@@ -64,5 +108,5 @@ before you publish to a store.
 
 ## Credits
 
-- Depth Anything V2 (small, int8) - Apache-2.0.
-- ONNX Runtime for Android - MIT.
+- Depth Anything V2 (small, int8) — Apache-2.0.
+- ONNX Runtime for Android — MIT.
