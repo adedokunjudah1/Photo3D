@@ -19,17 +19,23 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,22 +49,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.photo3d.app.depth.DepthEstimator
+import com.photo3d.app.depth.DepthEngine
 import com.photo3d.app.export.Exporter
 import com.photo3d.app.image.ImageLoader
 import com.photo3d.app.mesh.DepthMap
 import com.photo3d.app.mesh.Mesh
 import com.photo3d.app.mesh.MeshBuilder
 import com.photo3d.app.render.GlViewer
-import com.photo3d.app.ui.theme.Accent
+import com.photo3d.app.ui.theme.Pal
+import com.photo3d.app.ui.theme.Photo3DTypography
+import com.photo3d.app.ui.theme.Radii
+import com.photo3d.app.ui.theme.Sizes
+import com.photo3d.app.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,40 +92,53 @@ fun Photo3DScreen() {
     var viewer by remember { mutableStateOf<GlViewer?>(null) }
     var depthLabel by remember { mutableStateOf("") }
 
-    // Keep the estimator for the life of the screen so the model is loaded once.
-    val estimator = remember { DepthEstimator(context.applicationContext) }
+    // One engine for the whole app; the model is loaded once.
+    val estimator = remember { DepthEngine.of(context) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     fun say(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri == null || busy != null) return@rememberLauncherForActivityResult
-        scope.launch {
-            busy = "Reading photo…"
-            progress = -1f
-            try {
-                val result = withContext(Dispatchers.Default) {
-                    val photo = ImageLoader.load(context, uri)
-                    val depth = estimator.estimate(photo) { step, value ->
-                        mainHandler.post {
-                            busy = step
-                            progress = value ?: -1f
-                        }
-                    }
-                    Sculpt(photo, depth, ImageLoader.texture(photo))
-                }
-                busy = "Sculpting…"
-                sculpt = result
-                depthLabel = result.depth.mode
-            } catch (t: Throwable) {
-                say(t.message ?: "Could not read that photo.")
-            } finally {
-                busy = null
+    val importPhoto: (Uri?) -> Unit = { uri ->
+        if (uri != null && busy == null) {
+            scope.launch {
+                busy = "Reading photo…"
                 progress = -1f
+                try {
+                    val result = withContext(Dispatchers.Default) {
+                        val photo = ImageLoader.load(context, uri)
+                        val depth = estimator.estimate(photo) { step, value ->
+                            mainHandler.post {
+                                busy = step
+                                progress = value ?: -1f
+                            }
+                        }
+                        Sculpt(photo, depth, ImageLoader.texture(photo))
+                    }
+                    busy = "Sculpting…"
+                    sculpt = result
+                    depthLabel = result.depth.mode
+                } catch (t: Throwable) {
+                    say(t.message ?: "Could not read that photo.")
+                } finally {
+                    busy = null
+                    progress = -1f
+                }
             }
         }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        importPhoto(uri)
+    }
+    // Second way in: any file manager or gallery, for phones where the picker fails.
+    val browser = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        importPhoto(uri)
+    }
+
+    fun choosePhoto() {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     // Rebuild the mesh when the shape settings change.
@@ -197,7 +217,7 @@ fun Photo3DScreen() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0B0E)),
+            .background(Pal.Bg),
     ) {
         AndroidView(
             factory = { ctx ->
@@ -215,28 +235,39 @@ fun Photo3DScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = Space.l),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Photo3D", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(
+                        "Photo3D",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Pal.TextPrimary,
+                    )
                     Text(
                         if (sculpt == null) "Photo to sculpture" else depthLabel,
-                        fontSize = 12.sp,
-                        color = Color(0xFF9AA5B1),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Pal.TextSecondary,
                     )
                 }
                 if (sculpt != null) {
-                    TextButton(onClick = {
-                        sculpt = null
-                        mesh = null
-                        depthLabel = ""
-                        viewer?.clearMesh()
-                    }) {
-                        Text("New photo", color = Accent, fontSize = 13.sp)
+                    TextButton(
+                        onClick = {
+                            sculpt = null
+                            mesh = null
+                            depthLabel = ""
+                            viewer?.clearMesh()
+                        },
+                        modifier = Modifier.heightIn(min = Sizes.touch),
+                    ) {
+                        Text(
+                            "New photo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Pal.Accent,
+                        )
                     }
                 }
             }
@@ -244,10 +275,8 @@ fun Photo3DScreen() {
             Spacer(Modifier.weight(1f))
 
             if (sculpt == null && busy == null) {
-                EmptyState(onPick = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
-                Spacer(Modifier.height(28.dp))
+                EmptyState(onPick = { choosePhoto() }, onBrowse = { browser.launch("image/*") })
+                Spacer(Modifier.height(Space.xl))
             }
 
             if (sculpt != null) {
@@ -264,30 +293,33 @@ fun Photo3DScreen() {
                     onSaveImage = { savePng.launch("photo3d-${stamp()}.png") },
                     onExportObj = { saveObj.launch("photo3d-${stamp()}.zip") },
                     onExportStl = { saveStl.launch("photo3d-${stamp()}.stl") },
-                    onNewPhoto = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
+                    onNewPhoto = { choosePhoto() },
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.m))
         }
 
         if (busy != null) {
             Surface(color = Color(0xE60A0B0E), modifier = Modifier.fillMaxSize()) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    modifier = Modifier.fillMaxSize().padding(Space.xxl),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    CircularProgressIndicator(color = Accent, strokeWidth = 3.dp)
-                    Spacer(Modifier.height(18.dp))
-                    Text(busy ?: "", color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(14.dp))
+                    CircularProgressIndicator(color = Pal.Accent, strokeWidth = 3.dp)
+                    Spacer(Modifier.height(Space.l))
+                    Text(
+                        busy ?: "",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Pal.TextPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(Space.m))
                     if (progress >= 0f) {
                         LinearProgressIndicator(
                             progress = { progress },
-                            color = Accent,
+                            color = Pal.Accent,
                             modifier = Modifier.width(200.dp),
                         )
                     }
@@ -298,41 +330,110 @@ fun Photo3DScreen() {
 }
 
 @Composable
-private fun EmptyState(onPick: () -> Unit) {
+private fun EmptyState(onPick: () -> Unit, onBrowse: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             "Turn any photo into a solid 3D figure.",
-            color = Color.White,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = Photo3DTypography.displaySmall,
+            color = Pal.TextPrimary,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.s))
         Text(
             "The photo is shaped into a sculpture you can turn, then export as OBJ or STL.",
-            color = Color(0xFF9AA5B1),
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Pal.TextSecondary,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(Space.xl))
+
         Button(
             onClick = onPick,
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF06251B)),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = Radii.button,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Pal.Accent,
+                contentColor = Pal.AccentInk,
+            ),
+            modifier = Modifier.fillMaxWidth().height(Sizes.button),
         ) {
-            Text("Choose a photo", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Choose a photo", style = MaterialTheme.typography.titleMedium)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.xs))
+        TextButton(
+            onClick = onBrowse,
+            modifier = Modifier.heightIn(min = Sizes.touch),
+        ) {
+            Text(
+                "Browse files instead",
+                style = MaterialTheme.typography.labelMedium,
+                color = Pal.TextSecondary,
+            )
+        }
         Text(
             "JPG, PNG or WebP. Everything stays on your phone.",
-            color = Color(0xFF77828E),
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
+            color = Pal.TextMuted,
             textAlign = TextAlign.Center,
         )
+
+        Spacer(Modifier.height(Space.l))
+        Abilities()
+    }
+}
+
+/** Short list of what the app does, shown on the start screen. */
+@Composable
+private fun Abilities() {
+    Surface(
+        shape = Radii.panel,
+        color = Pal.Panel,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(Space.l)) {
+            Text(
+                "What this app does",
+                style = MaterialTheme.typography.titleMedium,
+                color = Pal.TextPrimary,
+            )
+            Spacer(Modifier.height(Space.m))
+            Ability("Sculpts a solid figure", "The photo gets depth and a closed back, so it is a model, not a flat picture.")
+            Ability("Turn and zoom", "Drag to turn the figure. Pinch to zoom. It also spins by itself.")
+            Ability("Clay or photo finish", "Matte sculpture look with a museum plinth, or the photo on the surface.")
+            Ability("Export OBJ, STL, PNG", "Open the model in Blender, print it in 3D, or save a picture.")
+        }
+    }
+}
+
+@Composable
+private fun Ability(title: String, body: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .size(8.dp)
+                .background(Pal.Accent, Radii.chip),
+        )
+        Spacer(Modifier.width(Space.m))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = Pal.TextPrimary,
+            )
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = Pal.TextSecondary,
+            )
+        }
     }
 }
 
@@ -353,21 +454,28 @@ private fun Controls(
     onNewPhoto: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xF216191F),
+        shape = Radii.panel,
+        color = Pal.Panel,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(Space.l)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Choice(label = "Sculpture", selected = clayMode, onClick = { onClayMode(true) })
                 Choice(label = "Photo", selected = !clayMode, onClick = { onClayMode(false) })
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onReset) {
-                    Text("Reset view", color = Color(0xFFC4CDD6), fontSize = 12.sp)
+                TextButton(
+                    onClick = onReset,
+                    modifier = Modifier.heightIn(min = Sizes.touch),
+                ) {
+                    Text(
+                        "Reset view",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Pal.TextSecondary,
+                    )
                 }
             }
 
@@ -387,64 +495,82 @@ private fun Controls(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Choice(label = "Plinth", selected = pedestal, onClick = { onPedestal(!pedestal) })
                 Spacer(Modifier.weight(1f))
-                Text("Drag to turn · pinch to zoom", color = Color(0xFF6F7A86), fontSize = 11.sp)
+                Text(
+                    "Drag to turn · pinch to zoom",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Pal.TextMuted,
+                )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.m))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 OutlinedButton(
                     onClick = onExportObj,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) { Text("OBJ", fontSize = 13.sp) }
+                    modifier = Modifier.weight(1f).height(Sizes.touch),
+                    shape = Radii.control,
+                ) { Text("OBJ", style = MaterialTheme.typography.labelMedium) }
                 OutlinedButton(
                     onClick = onExportStl,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                ) { Text("STL", fontSize = 13.sp) }
+                    modifier = Modifier.weight(1f).height(Sizes.touch),
+                    shape = Radii.control,
+                ) { Text("STL", style = MaterialTheme.typography.labelMedium) }
                 Button(
                     onClick = onSaveImage,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF06251B)),
-                ) { Text("Save", fontSize = 13.sp) }
+                    modifier = Modifier.weight(1f).height(Sizes.touch),
+                    shape = Radii.control,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Pal.Accent,
+                        contentColor = Pal.AccentInk,
+                    ),
+                ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
             }
 
-            TextButton(onClick = onNewPhoto, modifier = Modifier.fillMaxWidth()) {
-                Text("Use another photo", color = Color(0xFF9AA5B1), fontSize = 12.sp)
+            TextButton(
+                onClick = onNewPhoto,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.touch),
+            ) {
+                Text(
+                    "Use another photo",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Pal.TextSecondary,
+                )
             }
         }
     }
 }
 
+/** Small toggle. The touch area is 48 dp even though the pill looks smaller. */
 @Composable
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(30.dp),
-        color = if (selected) Color(0xFF263230) else Color(0xFF1B1F26),
+    Box(
         modifier = Modifier
-            .height(30.dp)
-            .width(96.dp)
-            .clip(RoundedCornerShape(30.dp))
+            .heightIn(min = Sizes.touch)
+            .widthIn(min = 104.dp)
             .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                label,
-                color = if (selected) Accent else Color(0xFF9AA5B1),
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            )
+        Surface(
+            shape = Radii.chip,
+            color = if (selected) Pal.AccentSoft else Pal.SurfaceHigh,
+            modifier = Modifier.height(36.dp).widthIn(min = 96.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) Pal.Accent else Pal.TextSecondary,
+                )
+            }
         }
     }
 }
@@ -458,21 +584,22 @@ private fun LabeledSlider(
     onChange: (Float) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Color(0xFFC4CDD6), fontSize = 13.sp)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Pal.TextSecondary)
         Spacer(Modifier.weight(1f))
-        Text(output, color = Color(0xFF7EF0C4), fontSize = 12.sp)
+        Text(output, style = MaterialTheme.typography.labelSmall, color = Pal.Accent)
     }
     Slider(
         value = value,
         onValueChange = onChange,
         valueRange = range,
-        colors = androidx.compose.material3.SliderDefaults.colors(
-            thumbColor = Accent,
-            activeTrackColor = Accent,
-            inactiveTrackColor = Color(0xFF2A3038),
+        modifier = Modifier.heightIn(min = Sizes.touch),
+        colors = SliderDefaults.colors(
+            thumbColor = Pal.Accent,
+            activeTrackColor = Pal.Accent,
+            inactiveTrackColor = Pal.Stroke,
         ),
     )
 }
