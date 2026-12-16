@@ -19,8 +19,9 @@ import kotlin.math.max
 import kotlin.math.tan
 
 /**
- * Shows the sculpted model with a matte clay material and a soft rim light.
- * The model turns by itself, and you can drag to turn it and pinch to zoom.
+ * Shows the sculpted model in a studio: a soft gradient backdrop, a matte clay
+ * material with three lights, and an optional photo finish. The model turns by
+ * itself, and you can drag to turn it and pinch to zoom.
  */
 class GlViewer(context: Context) : GLSurfaceView(context) {
 
@@ -51,6 +52,11 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
 
     fun setSpin(value: Float) {
         scene.spin = value
+    }
+
+    /** Sets the clay colour: red, green and blue each run 0..1. */
+    fun setClayColor(r: Float, g: Float, b: Float) {
+        scene.clayTint = floatArrayOf(r, g, b)
     }
 
     fun resetView() {
@@ -105,8 +111,10 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
 
         @Volatile var spin = 0.8f
         @Volatile var sculpted = true
+        @Volatile var clayTint = floatArrayOf(0.93f, 0.90f, 0.84f)
 
         private var program = 0
+        private var bgProgram = 0
         private var uMvp = 0
         private var uRot = 0
         private var uOffset = 0
@@ -116,13 +124,15 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         private var uPhotoMix = 0
         private var uUseTex = 0
         private var uRim = 0
+        private var uBgRes = 0
 
+        private var vao = 0
+        private var bgVao = 0
         private var vbo = 0
         private var ibo = 0
         private var textureId = 0
 
         private var mesh: Mesh? = null
-        private var indexBuffer: IntBuffer? = null
         private var offsets = IntArray(4)
         private var counts = IntArray(4)
 
@@ -130,7 +140,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         private var surfaceHeight = 1
 
         private var yaw = -0.45f
-        private var pitch = 0.06f
+        private var pitch = 0.08f
         private var zoom = 1f
         private var lastFrameNanos = 0L
         private var captureCallback: ((Bitmap) -> Unit)? = null
@@ -139,7 +149,21 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             GLES30.glClearColor(0.043f, 0.048f, 0.059f, 1f)
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
             GLES30.glDisable(GLES30.GL_CULL_FACE)
+
+            // The context was recreated: old GPU handles are gone.
+            vao = 0
+            bgVao = 0
+            vbo = 0
+            ibo = 0
+            textureId = 0
+            val ids = IntArray(1)
+            GLES30.glGenVertexArrays(1, ids, 0)
+            vao = ids[0]
+            GLES30.glGenVertexArrays(1, ids, 0)
+            bgVao = ids[0]
+
             program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
             uMvp = GLES30.glGetUniformLocation(program, "uMvp")
             uRot = GLES30.glGetUniformLocation(program, "uRot")
@@ -150,6 +174,10 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             uPhotoMix = GLES30.glGetUniformLocation(program, "uPhotoMix")
             uUseTex = GLES30.glGetUniformLocation(program, "uUseTex")
             uRim = GLES30.glGetUniformLocation(program, "uRim")
+
+            bgProgram = buildProgram(BG_VERTEX_SHADER, BG_FRAGMENT_SHADER)
+            uBgRes = GLES30.glGetUniformLocation(bgProgram, "uRes")
+
             mesh?.let { upload(it) }
         }
 
@@ -164,7 +192,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             if (value == null) {
                 zoom = 1f
                 yaw = -0.45f
-                pitch = 0.06f
+                pitch = 0.08f
                 return
             }
             if (program != 0) upload(value)
@@ -191,7 +219,6 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             val indexBuffer = ByteBuffer.allocateDirect(value.indices.size * 4)
                 .order(ByteOrder.nativeOrder()).asIntBuffer()
             indexBuffer.put(value.indices).position(0)
-            this.indexBuffer = indexBuffer
 
             if (ibo != 0) GLES30.glDeleteBuffers(1, intArrayOf(ibo), 0)
             GLES30.glGenBuffers(1, ids, 0)
@@ -203,6 +230,18 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
                 indexBuffer,
                 GLES30.GL_STATIC_DRAW,
             )
+
+            GLES30.glBindVertexArray(vao)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+            val stride = 8 * 4
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
+            GLES30.glEnableVertexAttribArray(1)
+            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 12)
+            GLES30.glEnableVertexAttribArray(2)
+            GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 24)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
+            GLES30.glBindVertexArray(0)
 
             var running = 0
             for (g in 0 until 4) {
@@ -229,7 +268,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
 
         fun rotate(dYaw: Float, dPitch: Float) {
             yaw += dYaw
-            pitch = (pitch + dPitch).coerceIn(-0.85f, 0.85f)
+            pitch = (pitch + dPitch).coerceIn(-0.95f, 0.95f)
         }
 
         fun zoomBy(factor: Float) {
@@ -238,7 +277,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
 
         fun resetView() {
             yaw = -0.45f
-            pitch = 0.06f
+            pitch = 0.08f
             zoom = 1f
         }
 
@@ -248,7 +287,17 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
 
         override fun onDrawFrame(gl: GL10?) {
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+            // Soft studio backdrop behind the model.
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glUseProgram(bgProgram)
+            GLES30.glUniform2f(uBgRes, surfaceWidth.toFloat(), surfaceHeight.toFloat())
+            GLES30.glBindVertexArray(bgVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            GLES30.glBindVertexArray(0)
+
             val model = mesh ?: return
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
             val now = System.nanoTime()
             val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000.0).toFloat()
@@ -275,30 +324,21 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             GLES30.glUniform3f(uEye, 0f, 0f, distance)
             GLES30.glUniform1i(uTex, 0)
 
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-            val stride = 8 * 4
-            GLES30.glEnableVertexAttribArray(0)
-            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
-            GLES30.glEnableVertexAttribArray(1)
-            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 12)
-            GLES30.glEnableVertexAttribArray(2)
-            GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 24)
-            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
-
+            GLES30.glBindVertexArray(vao)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
 
-            // Front: the photo itself, or plain clay in sculpture mode.
-            drawGroup(0, textureId != 0, if (sculpted) 0f else 1f,
-                floatArrayOf(0.88f, 0.85f, 0.79f), 0.9f)
-            // Back and rim: clay so the object reads as a solid sculpture.
-            drawGroup(1, false, 0f, floatArrayOf(0.72f, 0.70f, 0.66f), 0.8f)
-            drawGroup(2, false, 0f, floatArrayOf(0.34f, 0.33f, 0.31f), 0.5f)
-            drawGroup(3, false, 0f, floatArrayOf(0.27f, 0.275f, 0.285f), 0.35f)
+            val t = clayTint
+            // Front: the chosen clay, or the photo itself in Photo finish.
+            drawGroup(0, textureId != 0 && !sculpted, if (sculpted) 0f else 1f, t, 1f)
+            // Back and rim: darker clay, so the piece reads as a solid sculpture.
+            drawGroup(1, false, 0f, floatArrayOf(t[0] * 0.80f, t[1] * 0.80f, t[2] * 0.80f), 0.7f)
+            drawGroup(2, false, 0f, floatArrayOf(t[0] * 0.55f, t[1] * 0.55f, t[2] * 0.55f), 0.5f)
+            // Base: dark stone.
+            drawGroup(3, false, 0f, floatArrayOf(0.155f, 0.165f, 0.180f), 0.55f)
 
-            GLES30.glDisableVertexAttribArray(0)
-            GLES30.glDisableVertexAttribArray(1)
-            GLES30.glDisableVertexAttribArray(2)
+            GLES30.glBindVertexArray(0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
 
             val callback = captureCallback
             if (callback != null) {
@@ -371,6 +411,30 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
     private companion object {
         const val FOV_DEG = 34f
 
+        val BG_VERTEX_SHADER = """
+            #version 300 es
+            void main() {
+                vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+            }
+        """.trimIndent()
+
+        val BG_FRAGMENT_SHADER = """
+            #version 300 es
+            precision mediump float;
+            uniform vec2 uRes;
+            out vec4 fragColor;
+            void main() {
+                vec2 p = gl_FragCoord.xy / uRes;
+                float r = distance(p, vec2(0.5, 0.58));
+                vec3 top = vec3(0.082, 0.092, 0.112);
+                vec3 bot = vec3(0.026, 0.029, 0.037);
+                vec3 col = mix(bot, top, smoothstep(0.0, 1.0, p.y));
+                col *= 1.0 - 0.55 * smoothstep(0.22, 0.95, r);
+                fragColor = vec4(col, 1.0);
+            }
+        """.trimIndent()
+
         val VERTEX_SHADER = """
             #version 300 es
             in vec3 aPos;
@@ -382,13 +446,11 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             out vec3 vN;
             out vec2 vUv;
             out vec3 vW;
-            out float vObjY;
             void main() {
                 vec3 p = uRot * aPos + uOffset;
                 vN = uRot * aNrm;
                 vUv = aUv;
                 vW = p;
-                vObjY = aPos.y;
                 gl_Position = uMvp * vec4(p, 1.0);
             }
         """.trimIndent()
@@ -399,7 +461,6 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             in vec3 vN;
             in vec2 vUv;
             in vec3 vW;
-            in float vObjY;
             uniform sampler2D uTex;
             uniform vec3 uEye;
             uniform vec3 uClay;
@@ -410,19 +471,39 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             void main() {
                 vec3 n = normalize(vN);
                 vec3 v = normalize(uEye - vW);
+
                 vec3 base = uClay;
                 if (uUseTex == 1) {
                     base = mix(uClay, texture(uTex, vUv).rgb, uPhotoMix);
                 }
-                vec3 key = normalize(vec3(-0.45, 0.72, 0.66));
-                vec3 fill = normalize(vec3(0.70, 0.04, 0.42));
-                float d = max(dot(n, key), 0.0);
-                float f = max(dot(n, fill), 0.0);
-                float wrap = d * 0.88 + 0.12;
-                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-                float ao = mix(0.74, 1.0, smoothstep(-0.55, 0.12, vObjY));
-                vec3 col = base * (0.17 + 0.84 * wrap + 0.22 * f) * ao;
-                col += vec3(0.72, 0.84, 1.0) * rim * 0.30 * uRim;
+
+                // Three studio lights: warm key, cool rim, soft fill.
+                vec3 key = normalize(vec3(-0.48, 0.74, 0.62));
+                vec3 fill = normalize(vec3(0.78, 0.10, 0.38));
+                vec3 rimDir = normalize(vec3(0.35, 0.45, -0.85));
+
+                float ndl = dot(n, key);
+                float wrap = clamp((ndl + 0.22) / 1.22, 0.0, 1.0);
+                float diff = max(ndl, 0.0);
+                float fillD = max(dot(n, fill), 0.0);
+                float rimD = max(dot(n, rimDir), 0.0);
+
+                // Hemisphere ambient: sky above, warm bounce below.
+                vec3 sky = vec3(0.42, 0.46, 0.52);
+                vec3 floorBounce = vec3(0.20, 0.17, 0.15);
+                vec3 amb = mix(floorBounce, sky, n.y * 0.5 + 0.5);
+
+                vec3 col = base * (amb * 0.52
+                    + vec3(1.00, 0.96, 0.90) * (diff * 0.74 + wrap * 0.18)
+                    + vec3(0.72, 0.82, 1.00) * fillD * 0.18);
+
+                // Soft specular and a cool edge light, scaled by the group bump.
+                vec3 h = normalize(key + v);
+                float spec = pow(max(dot(n, h), 0.0), 36.0);
+                float fres = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+                col += vec3(0.95, 0.93, 0.88) * spec * 0.16 * uRim;
+                col += vec3(0.66, 0.80, 1.00) * (fres * 0.22 + rimD * 0.22) * uRim;
+
                 fragColor = vec4(col, 1.0);
             }
         """.trimIndent()
