@@ -6,8 +6,11 @@ sculpture you can turn, then you export it as OBJ or STL.
 - Kotlin + Jetpack Compose UI.
 - Depth from **Depth Anything V2 (small)** as ONNX, run on the phone with ONNX Runtime.
   No server, no API key, no account.
-- OpenGL ES 3 viewer with a matte clay material, auto-spin, drag to turn, pinch to zoom.
-- Export: **OBJ** (`model.obj` + `model.mtl` + `texture.png` in one ZIP) and **STL** (binary).
+- OpenGL ES 3 viewer with a studio backdrop, a matte clay material, auto-spin, drag to turn,
+  pinch to zoom. Seven clay colours, an optional two-step museum base, and a photo finish.
+- Collapsible tools panel: hide it to see the whole sculpture, show it to change the finish.
+- Export: **OBJ** (`model.obj` + `model.mtl` + `texture.png` in one ZIP) and **STL** (binary),
+  plus a **PNG** snapshot of the current view.
 - Splash screen while the depth model loads, dark design tokens, and 48 dp touch targets.
 - One code path for Android 8 to Android 16. The photo picker falls back to the system
   file picker on older phones, and "Browse files" is always there.
@@ -17,14 +20,15 @@ sculpture you can turn, then you export it as OBJ or STL.
 1. The photo is decoded (JPG, PNG or WebP), turned upright with EXIF data, and capped at 1600 px.
 2. The depth model reads the photo at 518 × 518 and gives one depth value per pixel.
 3. The values are stretched to the full range, faded at the frame edge, and smoothed.
-4. The mesh is built as a closed shell:
-   - a front surface pushed forward by the depth,
-   - a mirrored back surface,
+4. The mesh is built as a closed solid:
+   - a front surface pushed forward by the depth, with the far background pressed flat
+     so the subject stands out,
+   - a flat back surface (a carved plaque, not a mirrored copy),
    - a rim that joins both edges,
-   - an optional plinth under the figure.
-5. The GPU shades it like plaster: soft key light, cool fill, rim light, and a light
-   ground occlusion. "Sculpture" mode is plain clay. "Photo" mode puts the picture back
-   on the front surface.
+   - an optional two-step museum base under the figure.
+5. The GPU shades it in a studio: soft gradient backdrop, warm key light, cool fill and
+   rim light, and matte specular. **Clay** mode uses the chosen clay colour. **Photo**
+   mode puts the picture back on the front surface.
 
 If the model file is missing or fails, the app falls back to a fast depth field built
 from the photo, so it always makes a model.
@@ -47,7 +51,7 @@ adb install app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 Or push a tag and let the workflow publish the APKs:
 
 ```bash
-git tag v1.1.0 && git push origin v1.1.0
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
 GitHub Actions builds `main`, pull requests and tags. On a tag it creates a GitHub
@@ -72,8 +76,8 @@ user can send it back.
 Version numbers are in `gradle.properties`:
 
 ```properties
-VERSION_CODE=2
-VERSION_NAME=1.1.0
+VERSION_CODE=3
+VERSION_NAME=1.2.0
 ```
 
 Bump both for every release. `VERSION_CODE` must always go up.
