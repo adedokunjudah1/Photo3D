@@ -6,9 +6,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * A closed, shaded shell built from the photo: a displaced front surface, a mirrored
- * back surface, a rim that closes the edge, and an optional plinth. This is what makes
- * the result read as a modelled sculpture instead of a flat picture.
+ * A closed, shaded shell built from the photo: a depth-displaced front, a flat back,
+ * a rim that closes the edge, and an optional museum base. This is what makes the
+ * result read as a solid sculpture instead of a flat picture.
  */
 class Mesh(
     val positions: FloatArray,
@@ -47,7 +47,8 @@ class Mesh(
 object MeshBuilder {
 
     const val PLATE_W = 1f
-    private const val DEPTH_SCALE = 0.34f
+    private const val DEPTH_SCALE = 0.42f
+    private const val BACK_THICKNESS = 0.15f
     private const val GRID_LONG = 220
 
     fun gridFor(aspect: Float): IntArray =
@@ -56,6 +57,11 @@ object MeshBuilder {
         } else {
             intArrayOf(max(40, (GRID_LONG * aspect).roundToInt()), GRID_LONG)
         }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
 
     fun build(depth: DepthMap, strength: Float, pedestal: Boolean): Mesh {
         val aspect = depth.aspect
@@ -77,20 +83,22 @@ object MeshBuilder {
             for (i in 0 until cols) {
                 val tx = i.toFloat() / sx
                 val x = (tx - 0.5f) * PLATE_W
-                val d = depth.sample(
-                    min(1f, tx),
-                    min(1f, ty),
-                ) * strength * DEPTH_SCALE
+                val raw = depth.sample(min(1f, tx), min(1f, ty))
+                // Push the far background to a flat plane, so the subject stands out
+                // of the relief instead of forming tall walls at the photo edge.
+                val shaped = raw * smoothstep(0.04f, 0.22f, raw)
+                val d = shaped * strength * DEPTH_SCALE
 
                 val front = (j * cols + i) * 3
                 positions[front] = x
                 positions[front + 1] = y
                 positions[front + 2] = d
 
+                // Flat back: a carved plaque, not a mirrored copy of the photo.
                 val back = (count + j * cols + i) * 3
                 positions[back] = x
                 positions[back + 1] = y
-                positions[back + 2] = -d
+                positions[back + 2] = -BACK_THICKNESS
 
                 val u = (j * cols + i) * 2
                 uvs[u] = tx
@@ -131,36 +139,26 @@ object MeshBuilder {
             rimIdx.add(a); rimIdx.add(count + b); rimIdx.add(count + a)
         }
 
-        // Plinth: a low block under the figure, like a museum base.
-        val plinthIdx = IntList(36)
-        val boxStart = count * 2
-        val halfW = PLATE_W * 0.56f
-        val halfD = PLATE_W * 0.30f
-        val top = -plateH / 2f + plateH * 0.02f
-        val bottom = top - max(0.10f, plateH * 0.13f)
-
-        val extraPos = FloatList(24 * 3)
-        val extraNrm = FloatList(24 * 3)
+        // Base: a two-step museum plinth under the figure.
+        val plinthIdx = IntList(72)
+        val extraPos = FloatList(48 * 3)
+        val extraNrm = FloatList(48 * 3)
+        val plateBottom = -plateH / 2f
         if (pedestal) {
-            // 4 side faces + top + bottom, flat shaded (own vertices per face).
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart,
-                -halfW, bottom, halfD, halfW, bottom, halfD,
-                halfW, top, halfD, -halfW, top, halfD, 0f, 0f, 1f)
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart + extraPos.size / 3,
-                halfW, bottom, -halfD, -halfW, bottom, -halfD,
-                -halfW, top, -halfD, halfW, top, -halfD, 0f, 0f, -1f)
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart + extraPos.size / 3,
-                -halfW, bottom, -halfD, -halfW, bottom, halfD,
-                -halfW, top, halfD, -halfW, top, -halfD, -1f, 0f, 0f)
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart + extraPos.size / 3,
-                halfW, bottom, halfD, halfW, bottom, -halfD,
-                halfW, top, -halfD, halfW, top, halfD, 1f, 0f, 0f)
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart + extraPos.size / 3,
-                -halfW, bottom, -halfD, halfW, bottom, -halfD,
-                halfW, bottom, halfD, -halfW, bottom, halfD, 0f, 1f, 0f)
-            addQuad(extraPos, extraNrm, plinthIdx, boxStart + extraPos.size / 3,
-                -halfW, top, halfD, halfW, top, halfD,
-                halfW, top, -halfD, -halfW, top, -halfD, 0f, -1f, 0f)
+            val baseH = (plateH * 0.12f).coerceIn(0.09f, 0.16f)
+            val lip = plateH * 0.05f
+            val top = plateBottom + lip
+            val bottom = top - baseH
+            val step = bottom + baseH * 0.42f
+            val halfW = PLATE_W * 0.56f
+            val halfD = 0.27f
+
+            // Lower step: wider and deeper.
+            addBox(extraPos, extraNrm, plinthIdx, extraPos.size / 3,
+                halfW, halfD, bottom, step)
+            // Upper step: holds the figure.
+            addBox(extraPos, extraNrm, plinthIdx, extraPos.size / 3,
+                halfW * 0.86f, halfD * 0.82f, step, top)
         }
 
         val extraVerts = extraPos.size / 3
@@ -175,7 +173,7 @@ object MeshBuilder {
             nrm[count * 6 + i] = extraNrm.data[i]
         }
 
-        // Smooth normals for the shell, flat normals for the plinth.
+        // Smooth normals for the shell, flat normals for the base.
         val indices = IntArray(frontIdx.size + backIdx.size + rimIdx.size + plinthIdx.size)
         var at = 0
         for (i in 0 until frontIdx.size) indices[at++] = frontIdx.data[i]
@@ -206,6 +204,44 @@ object MeshBuilder {
             maxY = maxY,
             halfWidth = halfWidth,
         )
+    }
+
+    /** Adds a flat-shaded box between [y0] and [y1]. Each face has its own vertices. */
+    private fun addBox(
+        positions: FloatList,
+        normals: FloatList,
+        indices: IntList,
+        base: Int,
+        halfW: Float,
+        halfD: Float,
+        y0: Float,
+        y1: Float,
+    ) {
+        var b = base
+        fun quad(
+            ax: Float, ay: Float, az: Float,
+            bx: Float, by: Float, bz: Float,
+            cx: Float, cy: Float, cz: Float,
+            dx: Float, dy: Float, dz: Float,
+            nx: Float, ny: Float, nz: Float,
+        ) {
+            addQuad(positions, normals, indices, b, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz)
+            b += 4
+        }
+        val w = halfW
+        val h = halfD
+        // top
+        quad(-w, y1, h, w, y1, h, w, y1, -h, -w, y1, -h, 0f, 1f, 0f)
+        // bottom
+        quad(-w, y0, -h, w, y0, -h, w, y0, h, -w, y0, h, 0f, -1f, 0f)
+        // front (+z)
+        quad(-w, y0, h, w, y0, h, w, y1, h, -w, y1, h, 0f, 0f, 1f)
+        // back (-z)
+        quad(w, y0, -h, -w, y0, -h, -w, y1, -h, w, y1, -h, 0f, 0f, -1f)
+        // right (+x)
+        quad(w, y0, h, w, y0, -h, w, y1, -h, w, y1, h, 1f, 0f, 0f)
+        // left (-x)
+        quad(-w, y0, -h, -w, y0, h, -w, y1, h, -w, y1, -h, -1f, 0f, 0f)
     }
 
     private fun addQuad(
@@ -249,7 +285,7 @@ object MeshBuilder {
             nrm[ic * 3] += nx; nrm[ic * 3 + 1] += ny; nrm[ic * 3 + 2] += nz
             i += 3
         }
-        for (k in 0 until limit / 3 * 3) {
+        for (k in 0 until limit) {
             val v = indices[k]
             val x = nrm[v * 3]; val y = nrm[v * 3 + 1]; val z = nrm[v * 3 + 2]
             val len = sqrt(x * x + y * y + z * z)
