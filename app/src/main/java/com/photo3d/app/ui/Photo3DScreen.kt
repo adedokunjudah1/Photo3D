@@ -12,7 +12,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +85,19 @@ import java.util.Locale
 
 private class Sculpt(val photo: Bitmap, val depth: DepthMap, val texture: Bitmap)
 
+/** Clay finishes the user can pick from. */
+private class ClayPreset(val name: String, val color: Color)
+
+private val ClayPresets = listOf(
+    ClayPreset("Ivory", Color(0xFFEDE6D6)),
+    ClayPreset("Sand", Color(0xFFD9BF93)),
+    ClayPreset("Terracotta", Color(0xFFC87A57)),
+    ClayPreset("Rose", Color(0xFFCB94A0)),
+    ClayPreset("Jade", Color(0xFF7FA992)),
+    ClayPreset("Slate", Color(0xFF818C9B)),
+    ClayPreset("Bronze", Color(0xFFA07C45)),
+)
+
 @Composable
 fun Photo3DScreen() {
     val context = LocalContext.current
@@ -93,7 +110,9 @@ fun Photo3DScreen() {
     var strength by remember { mutableFloatStateOf(1f) }
     var spin by remember { mutableFloatStateOf(0.8f) }
     var clayMode by remember { mutableStateOf(true) }
+    var clayIndex by remember { mutableIntStateOf(0) }
     var pedestal by remember { mutableStateOf(true) }
+    var toolsExpanded by remember { mutableStateOf(true) }
     var viewer by remember { mutableStateOf<GlViewer?>(null) }
     var depthLabel by remember { mutableStateOf("") }
     // Full text of the last failure, shown in a dialog so the cause is never hidden.
@@ -161,6 +180,10 @@ fun Photo3DScreen() {
 
     LaunchedEffect(spin) { viewer?.setSpin(spin) }
     LaunchedEffect(clayMode) { viewer?.setSculpted(clayMode) }
+    LaunchedEffect(clayIndex) {
+        val c = ClayPresets[clayIndex].color
+        viewer?.setClayColor(c.red, c.green, c.blue)
+    }
 
     val saveObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         val current = sculpt
@@ -170,7 +193,13 @@ fun Photo3DScreen() {
                 try {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            Exporter.writeObjZip(out, currentMesh, current.texture)
+                            val c = ClayPresets[clayIndex].color
+                            Exporter.writeObjZip(
+                                out,
+                                currentMesh,
+                                current.texture,
+                                floatArrayOf(c.red, c.green, c.blue),
+                            )
                         } ?: error("Could not write the file.")
                     }
                     say("Saved OBJ set (ZIP)")
@@ -230,6 +259,8 @@ fun Photo3DScreen() {
             factory = { ctx ->
                 GlViewer(ctx).also { gl ->
                     viewer = gl
+                    val c = ClayPresets[clayIndex].color
+                    gl.setClayColor(c.red, c.green, c.blue)
                     gl.setSpin(spin)
                     gl.setSculpted(clayMode)
                     mesh?.let { gl.setMesh(it, sculpt?.texture) }
@@ -260,23 +291,6 @@ fun Photo3DScreen() {
                         color = Pal.TextSecondary,
                     )
                 }
-                if (sculpt != null) {
-                    TextButton(
-                        onClick = {
-                            sculpt = null
-                            mesh = null
-                            depthLabel = ""
-                            viewer?.clearMesh()
-                        },
-                        modifier = Modifier.heightIn(min = Sizes.touch),
-                    ) {
-                        Text(
-                            "New photo",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Pal.Accent,
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.weight(1f))
@@ -290,17 +304,27 @@ fun Photo3DScreen() {
                 Controls(
                     clayMode = clayMode,
                     onClayMode = { clayMode = it; viewer?.setSculpted(it) },
+                    clayIndex = clayIndex,
+                    onClayIndex = { clayIndex = it },
                     strength = strength,
                     onStrength = { strength = it },
                     spin = spin,
                     onSpin = { spin = it; viewer?.setSpin(it) },
                     pedestal = pedestal,
                     onPedestal = { pedestal = it },
+                    expanded = toolsExpanded,
+                    onExpanded = { toolsExpanded = it },
                     onReset = { viewer?.resetView() },
                     onSaveImage = { savePng.launch("photo3d-${stamp()}.png") },
                     onExportObj = { saveObj.launch("photo3d-${stamp()}.zip") },
                     onExportStl = { saveStl.launch("photo3d-${stamp()}.stl") },
-                    onNewPhoto = { choosePhoto() },
+                    onNewPhoto = {
+                        sculpt = null
+                        mesh = null
+                        depthLabel = ""
+                        viewer?.clearMesh()
+                        choosePhoto()
+                    },
                 )
             }
 
@@ -458,9 +482,9 @@ private fun Abilities() {
                 color = Pal.TextPrimary,
             )
             Spacer(Modifier.height(Space.m))
-            Ability("Sculpts a solid figure", "The photo gets depth and a closed back, so it is a model, not a flat picture.")
+            Ability("Sculpts a solid figure", "The photo gets depth, a closed back and a museum base, so it is a model, not a flat picture.")
+            Ability("Pick a clay colour", "Ivory, sand, terracotta, rose, jade, slate or bronze. Or keep the photo on the surface.")
             Ability("Turn and zoom", "Drag to turn the figure. Pinch to zoom. It also spins by itself.")
-            Ability("Clay or photo finish", "Matte sculpture look with a museum plinth, or the photo on the surface.")
             Ability("Export OBJ, STL, PNG", "Open the model in Blender, print it in 3D, or save a picture.")
         }
     }
@@ -498,71 +522,128 @@ private fun Ability(title: String, body: String) {
 private fun Controls(
     clayMode: Boolean,
     onClayMode: (Boolean) -> Unit,
+    clayIndex: Int,
+    onClayIndex: (Int) -> Unit,
     strength: Float,
     onStrength: (Float) -> Unit,
     spin: Float,
     onSpin: (Float) -> Unit,
     pedestal: Boolean,
     onPedestal: (Boolean) -> Unit,
+    expanded: Boolean,
+    onExpanded: (Boolean) -> Unit,
     onReset: () -> Unit,
     onSaveImage: () -> Unit,
     onExportObj: () -> Unit,
     onExportStl: () -> Unit,
     onNewPhoto: () -> Unit,
 ) {
+    val summary = buildString {
+        append(if (clayMode) "Clay" else "Photo")
+        if (clayMode) append(" · ${ClayPresets[clayIndex].name}")
+        if (pedestal) append(" · Base")
+    }
+
     Surface(
         shape = Radii.panel,
         color = Pal.Panel,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(Space.l)) {
+        Column(Modifier.padding(horizontal = Space.l, vertical = Space.s)) {
+            // Header: tap to show or hide the tools.
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Sizes.touch)
+                    .clickable { onExpanded(!expanded) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Choice(label = "Sculpture", selected = clayMode, onClick = { onClayMode(true) })
-                Choice(label = "Photo", selected = !clayMode, onClick = { onClayMode(false) })
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = onReset,
-                    modifier = Modifier.heightIn(min = Sizes.touch),
-                ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "Reset view",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Pal.TextSecondary,
+                        "Tools",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Pal.TextPrimary,
+                    )
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Pal.TextMuted,
                     )
                 }
+                Text(
+                    if (expanded) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Pal.Accent,
+                )
             }
 
-            LabeledSlider(
-                label = "Depth",
-                value = strength,
-                range = 0.2f..2.6f,
-                output = String.format(Locale.US, "%.1f×", strength),
-                onChange = onStrength,
-            )
-            LabeledSlider(
-                label = "Spin",
-                value = spin,
-                range = 0f..3f,
-                output = String.format(Locale.US, "%.1f×", spin),
-                onChange = onSpin,
-            )
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Choice(label = "Clay", selected = clayMode, onClick = { onClayMode(true) })
+                    Choice(label = "Photo", selected = !clayMode, onClick = { onClayMode(false) })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier.heightIn(min = Sizes.touch),
+                    ) {
+                        Text(
+                            "Reset view",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Pal.TextSecondary,
+                        )
+                    }
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Choice(label = "Plinth", selected = pedestal, onClick = { onPedestal(!pedestal) })
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "Drag to turn · pinch to zoom",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Pal.TextMuted,
+                if (clayMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Space.xs)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ClayPresets.forEachIndexed { index, preset ->
+                            Swatch(
+                                preset = preset,
+                                selected = index == clayIndex,
+                                onClick = { onClayIndex(index) },
+                            )
+                        }
+                    }
+                }
+
+                LabeledSlider(
+                    label = "Depth",
+                    value = strength,
+                    range = 0.2f..2.6f,
+                    output = String.format(Locale.US, "%.1f×", strength),
+                    onChange = onStrength,
                 )
+                LabeledSlider(
+                    label = "Spin",
+                    value = spin,
+                    range = 0f..3f,
+                    output = String.format(Locale.US, "%.1f×", spin),
+                    onChange = onSpin,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Choice(label = if (pedestal) "Base on" else "Base off", selected = pedestal, onClick = { onPedestal(!pedestal) })
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "Drag to turn · pinch to zoom",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Pal.TextMuted,
+                    )
+                }
             }
 
             Spacer(Modifier.height(Space.m))
@@ -589,7 +670,7 @@ private fun Controls(
                         containerColor = Pal.Accent,
                         contentColor = Pal.AccentInk,
                     ),
-                ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
+                ) { Text("PNG", style = MaterialTheme.typography.labelMedium) }
             }
 
             TextButton(
@@ -606,22 +687,48 @@ private fun Controls(
     }
 }
 
+/** A clay colour dot. The touch area is 48 dp even though the dot is smaller. */
+@Composable
+private fun Swatch(preset: ClayPreset, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(Sizes.touch)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .border(
+                    width = if (selected) 2.5.dp else 1.dp,
+                    color = if (selected) Pal.Accent else Pal.Stroke,
+                    shape = CircleShape,
+                )
+                .padding(4.dp)
+                .background(preset.color, CircleShape),
+        )
+    }
+}
+
 /** Small toggle. The touch area is 48 dp even though the pill looks smaller. */
 @Composable
 private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .heightIn(min = Sizes.touch)
-            .widthIn(min = 104.dp)
+            .widthIn(min = 92.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             shape = Radii.chip,
             color = if (selected) Pal.AccentSoft else Pal.SurfaceHigh,
-            modifier = Modifier.height(36.dp).widthIn(min = 96.dp),
+            modifier = Modifier.height(36.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
