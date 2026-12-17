@@ -39,7 +39,7 @@ import httpx
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
 
-APP = FastAPI(title="Photo3D generator", version="2.0.0")
+app = FastAPI(title="Photo3D generator", version="2.0.0")
 
 FAL_KEY = os.environ.get("FAL_KEY", "").strip()
 LOCAL_GEN_URL = os.environ.get("LOCAL_GEN_URL", "").strip()
