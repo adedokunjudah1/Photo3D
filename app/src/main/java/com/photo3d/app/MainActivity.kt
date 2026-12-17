@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.photo3d.app.ui.Photo3DScreen
+import com.photo3d.app.ui.AppRoot
 import com.photo3d.app.ui.theme.Photo3DTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             Photo3DTheme {
-                Photo3DScreen()
+                AppRoot()
             }
         }
     }

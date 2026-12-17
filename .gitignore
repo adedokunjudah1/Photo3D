@@ -7,9 +7,14 @@ build/
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
 
-# The depth model is downloaded at build time (see app/build.gradle.kts).
-app/src/main/assets/models/*.onnx
+# The AI model is shipped in assets/models/shap_e_int8.onnx (under 100 MB).
+# If it is not there, the app still works and does not crash.
+# Do not commit the FP32 model or the export checkpoints.
+*.pt
+*.pth
+*.bin
 
 # Release signing material never goes into git.
 keystore.properties

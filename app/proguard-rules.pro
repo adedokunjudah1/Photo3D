@@ -1,2 +1,4 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+-keep class org.opencv.** { *; }
+-dontwarn org.opencv.**
