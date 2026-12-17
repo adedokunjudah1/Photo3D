@@ -31,8 +31,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # The runner image already ships a licensed Android SDK. Install only the
-      # modern packages this project builds against (android-34).
       - name: Locate the Android SDK
         run: |
           set -euo pipefail
@@ -63,7 +61,8 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       # The keystore arrives as a base64 secret, so no key material is in the repo.
-      # Without the secret the build still runs and signs with the debug key.
+      # Secrets must be Repository secrets in THIS repo: Settings -> Secrets and
+      # variables -> Actions -> Repository secrets.
       - name: Restore the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.PHOTO3D_KEYSTORE_BASE64 }}
@@ -96,12 +95,6 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Cache the depth model
-        uses: actions/cache@v4
-        with:
-          path: app/src/main/assets/models
-          key: depth-model-v2-small-q8
-
       - name: Build debug and release APKs
         run: gradle --no-daemon --stacktrace assembleDebug assembleRelease
 
@@ -122,10 +115,6 @@ jobs:
             echo "::warning::No keystore secret. This APK is signed with the debug key and cannot update an installed release build."
           fi
 
-      - name: List APKs
-        run: ls -lh app/build/outputs/apk/debug app/build/outputs/apk/release
-
-      # One file per phone type, with the version in the name. No zip file.
       - name: Name the release APKs
         run: |
           set -euo pipefail
@@ -148,17 +137,6 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
-
-      - name: Upload build reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: photo3d-reports
-          path: |
-            app/build/reports/**
-            app/build/outputs/logs/**
-          if-no-files-found: ignore
-          retention-days: 14
 
   release:
     name: Publish release APKs
@@ -185,7 +163,7 @@ jobs:
           version="${version#v}"
 
           cat > notes.md <<EOF
-          Signed Photo3D $version.
+          Photo3D $version - solid 3D models from photos, sculpt tools, materials, casting and blueprints.
 
           **Download one file only, for your phone:**
 
@@ -199,7 +177,7 @@ jobs:
           "app not installed", try **armeabi-v7a**.
 
           The files are not zipped. Tap the file you need, then open it to install.
-          Uninstall an older Photo3D first: the signing key changed in 1.1.0.
+          Uninstall an older Photo3D first if the signing key changed.
           EOF
 
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
