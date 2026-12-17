@@ -22,7 +22,7 @@ import kotlin.math.tan
  *
  * Orbit mode: drag to turn a full 360 left/right and 360 up/down, pinch to zoom,
  * optional auto-turntable. Sculpt mode: one finger drags a brush over the surface.
- * Two fingers always pinch-zoom.
+ * Measure mode: one tap reports the hit point for the measure tool.
  */
 class GlViewer(context: Context) : GLSurfaceView(context) {
 
@@ -87,12 +87,29 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         queueEvent { scene.requestOrtho(view, callback) }
     }
 
+    /** Draw the mesh edges as a gold wireframe over the surface. */
+    fun setWireframe(on: Boolean) {
+        scene.wireframe = on
+    }
+
+    /**
+     * Measure mode: a single tap on the model reports the hit point in mesh
+     * local coordinates. Two taps give the distance between them.
+     */
+    fun setMeasureMode(enabled: Boolean, hit: (FloatArray) -> Unit) {
+        scene.measureMode = enabled
+        scene.onMeasure = if (enabled) hit else null
+    }
+
     private var lastX = 0f
     private var lastY = 0f
     private var lastSpan = 0f
     private var sculpting = false
     private var lastSculptX = 0f
     private var lastSculptY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -100,6 +117,9 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
                 lastX = event.x
                 lastY = event.y
                 lastSpan = 0f
+                downX = event.x
+                downY = event.y
+                moved = false
                 if (scene.tool.editsMesh) {
                     sculpting = true
                     lastSculptX = event.x
@@ -111,6 +131,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 lastSpan = span(event)
                 sculpting = false
+                moved = true
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -127,13 +148,28 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
                         scene.sculptAt(event.x, event.y)
                     }
                 } else {
-                    scene.rotate((event.x - lastX) * 0.0085f, (event.y - lastY) * 0.0085f)
+                    val dx = event.x - lastX
+                    val dy = event.y - lastY
+                    if (dx * dx + dy * dy > 16f) moved = true
+                    scene.rotate(dx * 0.0085f, dy * 0.0085f)
                     lastX = event.x
                     lastY = event.y
                 }
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                val tapDx = event.x - downX
+                val tapDy = event.y - downY
+                if (scene.measureMode && !sculpting && !moved && tapDx * tapDx + tapDy * tapDy < 144f) {
+                    val x = event.x
+                    val y = event.y
+                    queueEvent { scene.measureAt(x, y) }
+                }
+                lastSpan = 0f
+                sculpting = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
                 lastSpan = 0f
                 sculpting = false
             }
@@ -156,6 +192,9 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         @Volatile var brushRadiusPx = 44f * 2.5f
         @Volatile var strength = 0.6f
         @Volatile var invert = false
+        @Volatile var wireframe = false
+        @Volatile var measureMode = false
+        @Volatile var onMeasure: ((FloatArray) -> Unit)? = null
 
         private val sculpt = SculptEngine()
 
@@ -169,12 +208,17 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
         private var uRough = 0
         private var uMetal = 0
         private var uNoise = 0
+        private var uUseColor = 0
         private var uBgRes = 0
 
         private var vao = 0
         private var bgVao = 0
         private var vbo = 0
         private var ibo = 0
+        private var colorVbo = 0
+        private var wireIbo = 0
+        private var wireCount = 0
+        private var hasColors = false
 
         private var mesh: Mesh? = null
         private var original: FloatArray? = null
@@ -216,6 +260,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             uRough = GLES30.glGetUniformLocation(program, "uRough")
             uMetal = GLES30.glGetUniformLocation(program, "uMetal")
             uNoise = GLES30.glGetUniformLocation(program, "uNoise")
+            uUseColor = GLES30.glGetUniformLocation(program, "uUseColor")
 
             bgProgram = buildProgram(BG_VERTEX_SHADER, BG_FRAGMENT_SHADER)
             uBgRes = GLES30.glGetUniformLocation(bgProgram, "uRes")
@@ -290,9 +335,60 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
             GLES30.glEnableVertexAttribArray(1)
             GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 12)
+
+            // Vertex colours: the mesh colours, or white when the mesh has none.
+            val count = value.vertexCount
+            val colorArray = value.colors?.takeIf { it.size >= count * 3 }?.copyOf(count * 3)
+                ?: FloatArray(count * 3) { 1f }
+            hasColors = value.colors != null && value.colors!!.size >= count * 3
+            val colorBuffer = ByteBuffer.allocateDirect(colorArray.size * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            colorBuffer.put(colorArray).position(0)
+            if (colorVbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(colorVbo), 0)
+            GLES30.glGenBuffers(1, ids, 0)
+            colorVbo = ids[0]
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, colorVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, colorArray.size * 4, colorBuffer, GLES30.GL_STATIC_DRAW)
+            GLES30.glEnableVertexAttribArray(2)
+            GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+
+            // Wireframe edges: every triangle edge once.
+            val edges = LinkedHashSet<Long>()
+            val idx = value.indices
+            var e = 0
+            while (e + 2 < idx.size) {
+                val a = idx[e]; val b = idx[e + 1]; val c = idx[e + 2]
+                edges.add(edgeKey(a, b)); edges.add(edgeKey(b, c)); edges.add(edgeKey(c, a))
+                e += 3
+            }
+            val wire = IntArray(edges.size * 2)
+            var w = 0
+            for (key in edges) {
+                wire[w++] = (key ushr 32).toInt()
+                wire[w++] = (key and 0xffffffffL).toInt()
+            }
+            wireCount = wire.size
+            val wireBuffer = ByteBuffer.allocateDirect(wire.size * 4)
+                .order(ByteOrder.nativeOrder()).asIntBuffer()
+            wireBuffer.put(wire).position(0)
+            if (wireIbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(wireIbo), 0)
+            GLES30.glGenBuffers(1, ids, 0)
+            wireIbo = ids[0]
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, wireIbo)
+            if (wire.isNotEmpty()) {
+                GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, wire.size * 4, wireBuffer, GLES30.GL_STATIC_DRAW)
+            }
+
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
             GLES30.glBindVertexArray(0)
             indexCount = value.indices.size
+        }
+
+        private fun edgeKey(a: Int, b: Int): Long {
+            val lo = minOf(a, b).toLong()
+            val hi = maxOf(a, b).toLong()
+            return (lo shl 32) or (hi and 0xffffffffL)
         }
 
         fun rotate(dYaw: Float, dPitch: Float) {
@@ -364,6 +460,24 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
                 }
                 upload(m)
             }
+        }
+
+        /** Raycast one tap and report the hit point in mesh local coordinates. */
+        fun measureAt(px: Float, py: Float) {
+            val m = mesh ?: return
+            val cb = onMeasure ?: return
+            val dist = cameraDistance()
+            val aspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
+            val tanHalf = tan(FOV_DEG * Math.PI.toFloat() / 360f)
+            val nx = (px / surfaceWidth) * 2f - 1f
+            val ny = 1f - (py / surfaceHeight) * 2f
+            val dirWorld = Ortho.normalize(floatArrayOf(nx * aspect * tanHalf, ny * tanHalf, -1f))
+            val eye = floatArrayOf(0f, 0f, dist)
+            val rot = rotationMatrix()
+            val originLocal = Ortho.transposeMul(rot, eye[0] + center[0], eye[1] + center[1], eye[2] + center[2])
+            val dirLocal = Ortho.normalize(Ortho.transposeMul(rot, dirWorld[0], dirWorld[1], dirWorld[2]))
+            val hit = sculpt.raycast(m, originLocal, dirLocal) ?: return
+            cb(hit.point)
         }
 
         fun undo() {
@@ -441,8 +555,27 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             GLES30.glUniform1f(uRough, mat.roughness)
             GLES30.glUniform1f(uMetal, mat.metallic)
             GLES30.glUniform1f(uNoise, mat.noise)
+            GLES30.glUniform1f(uUseColor, if (hasColors) 1f else 0f)
             GLES30.glBindVertexArray(vao)
+            val wire = wireframe
+            if (wire) {
+                GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+                GLES30.glPolygonOffset(1.5f, 1.5f)
+            }
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, 0)
+            if (wire) {
+                GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+                if (wireCount > 0) {
+                    GLES30.glUniform1f(uUseColor, 0f)
+                    GLES30.glUniform3f(uBase, 1f, 0.78f, 0.05f)
+                    GLES30.glUniform1f(uRough, 0.85f)
+                    GLES30.glUniform1f(uMetal, 0f)
+                    GLES30.glUniform1f(uNoise, 0f)
+                    GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, wireIbo)
+                    GLES30.glDrawElements(GLES30.GL_LINES, wireCount, GLES30.GL_UNSIGNED_INT, 0)
+                    GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
+                }
+            }
             GLES30.glBindVertexArray(0)
         }
 
@@ -497,6 +630,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             GLES30.glAttachShader(id, fragment)
             GLES30.glBindAttribLocation(id, 0, "aPos")
             GLES30.glBindAttribLocation(id, 1, "aNrm")
+            GLES30.glBindAttribLocation(id, 2, "aCol")
             GLES30.glLinkProgram(id)
             val status = IntArray(1)
             GLES30.glGetProgramiv(id, GLES30.GL_LINK_STATUS, status, 0)
@@ -552,15 +686,18 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             #version 300 es
             in vec3 aPos;
             in vec3 aNrm;
+            in vec3 aCol;
             uniform mat4 uMvp;
             uniform mat3 uRot;
             uniform vec3 uOffset;
             out vec3 vN;
             out vec3 vW;
+            out vec3 vCol;
             void main() {
                 vec3 p = uRot * aPos + uOffset;
                 vN = uRot * aNrm;
                 vW = p;
+                vCol = aCol;
                 gl_Position = uMvp * vec4(p, 1.0);
             }
         """.trimIndent()
@@ -570,11 +707,13 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             precision mediump float;
             in vec3 vN;
             in vec3 vW;
+            in vec3 vCol;
             uniform vec3 uEye;
             uniform vec3 uBase;
             uniform float uRough;
             uniform float uMetal;
             uniform float uNoise;
+            uniform float uUseColor;
             out vec4 fragColor;
 
             float hash3(vec3 p) {
@@ -584,7 +723,7 @@ class GlViewer(context: Context) : GLSurfaceView(context) {
             void main() {
                 vec3 n = normalize(vN);
                 vec3 v = normalize(uEye - vW);
-                vec3 base = uBase;
+                vec3 base = mix(uBase, vCol, uUseColor);
                 if (uNoise > 0.0) {
                     float h = hash3(floor(vW * 190.0));
                     float h2 = hash3(floor(vW * 55.0));
