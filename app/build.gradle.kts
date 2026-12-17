@@ -98,7 +98,16 @@ android {
         compose = true
     }
 
+    androidResources {
+        // The ONNX file stays uncompressed so ONNX Runtime can map it without a copy.
+        noCompress += listOf("onnx")
+    }
+
     packaging {
+        jniLibs {
+            // OpenCV and ONNX Runtime both ship C++ runtime parts. Keep one copy.
+            pickFirsts += listOf("lib/**/libc++_shared.so")
+        }
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
@@ -120,6 +129,8 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
@@ -127,6 +138,19 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+
+    // CameraX: 40-photo capture screen.
+    val cameraX = "1.3.4"
+    implementation("androidx.camera:camera-core:$cameraX")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
+    implementation("androidx.camera:camera-view:$cameraX")
+
+    // OpenCV: ORB features, matching, math for photogrammetry (no AI model).
+    implementation("org.opencv:opencv:4.10.0")
+
+    // ONNX Runtime Mobile: runs the small Shap-E INT8 model for 1-photo ideas.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
