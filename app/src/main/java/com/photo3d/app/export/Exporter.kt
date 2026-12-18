@@ -103,7 +103,7 @@ object Exporter {
         appendLine("Pr ${f(roughness)}")
     }
 
-    /** One ZIP file that carries both the OBJ and its material (photo3d.obj + photo3d.mtl). */
+    /** One text file that carries both the OBJ and its material. */
     fun writeObjWithMtl(out: OutputStream, mesh: Mesh, material: String, color: FloatArray, metallic: Float, roughness: Float) {
         val zip = java.util.zip.ZipOutputStream(out)
         zip.putNextEntry(java.util.zip.ZipEntry("photo3d.mtl"))
@@ -129,7 +129,7 @@ object Exporter {
         val nrmBytes = vc * 12
         val useShort = vc <= 65535
         val idxCompSize = if (useShort) 2 else 4
-        val idxBytes = ic * idxCompSize
+        var idxBytes = ic * idxCompSize
         val idxPad = (4 - idxBytes % 4) % 4
         val binLen = posBytes + nrmBytes + idxBytes + idxPad
         val bin = ByteBuffer.allocate(binLen).order(ByteOrder.LITTLE_ENDIAN)
