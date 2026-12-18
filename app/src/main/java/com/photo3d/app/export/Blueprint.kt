@@ -61,6 +61,7 @@ object Blueprint {
         val top0 = header.toFloat()
         for ((i, pair) in views.withIndex()) {
             val left = (margin + i * (cell + gap)).toFloat()
+            // Cell background and grid.
             c.drawRect(left, top0, left + cell, top0 + cell, Paint().apply { color = Color.WHITE; style = Paint.Style.FILL })
             val step = cell / 10
             for (k in 1 until 10) {
@@ -69,9 +70,11 @@ object Blueprint {
                 c.drawLine(x, top0, x, top0 + cell, grid)
                 c.drawLine(left, y, left + cell, y, grid)
             }
+            // Centre lines.
             val axis = Paint().apply { color = Color.rgb(150, 160, 175); strokeWidth = 3f }
             c.drawLine(left + cell / 2f, top0, left + cell / 2f, top0 + cell, axis)
             c.drawLine(left, top0 + cell / 2f, left + cell, top0 + cell / 2f, axis)
+            // The rendered view, fitted inside the cell.
             val bmp = pair.second
             val scale = minOf(cell * 0.96f / bmp.width, cell * 0.96f / bmp.height)
             val w = bmp.width * scale
