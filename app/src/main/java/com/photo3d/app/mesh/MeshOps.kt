@@ -321,7 +321,7 @@ object MeshOps {
         return Mesh(p, input.normals.copyOf(), input.indices.copyOf(), input.name)
     }
 
-    /** Bounds helper for the UI: returns "W x H x D" in the chosen unit. */
+    /** Bounds helper for the UI: returns "W × H × D" in the chosen unit. */
     fun sizeText(mesh: Mesh, heightMm: Float, unit: String): String {
         val b = mesh.bounds()
         val h = b[4] - b[1]
