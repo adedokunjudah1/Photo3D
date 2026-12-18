@@ -11,6 +11,8 @@ class Mesh(
     var normals: FloatArray,
     var indices: IntArray,
     val name: String = "model",
+    /** Optional per-vertex RGB colours (3 floats per vertex), from photos or AI ideas. */
+    var colors: FloatArray? = null,
 ) {
     val vertexCount: Int get() = positions.size / 3
     val triangleCount: Int get() = indices.size / 3
@@ -101,5 +103,5 @@ class Mesh(
         return out
     }
 
-    fun copy(): Mesh = Mesh(positions.copyOf(), normals.copyOf(), indices.copyOf(), name)
+    fun copy(): Mesh = Mesh(positions.copyOf(), normals.copyOf(), indices.copyOf(), name, colors?.copyOf())
 }
