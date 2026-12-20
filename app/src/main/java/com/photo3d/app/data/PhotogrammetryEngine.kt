@@ -64,8 +64,11 @@ class PhotogrammetryEngine(
     fun process(files: List<File>, progress: (ScanProgress) -> Unit): Pair<Mesh, ScanReport> {
         ensureOpenCv()
         val n = files.size
-        if (n < 12) {
-            throw ScanException("Only $n photos available - need at least 12 photos around the sculpture.")
+        if (n < 1) {
+            throw ScanException("No photos available - add at least 2 photos from different angles.")
+        }
+        if (n == 1) {
+            throw ScanException("Only 1 photo available - need at least 2 photos from different angles.")
         }
 
         // ---------------------------------------------------------- 1. features
@@ -111,7 +114,7 @@ class PhotogrammetryEngine(
         }
 
         // ---------------------------------------------------------- 2. matching
-        progress(ScanProgress(2, "Matching photos...", "Comparing 40 photos with their neighbours", 0.35f))
+        progress(ScanProgress(2, "Matching photos...", "Comparing $n photos with their neighbours", 0.35f))
         val matcher = BFMatcher.create(Core.NORM_HAMMING, false)
         val links = arrayOfNulls<Link>(n)
         val matchedPhotos = HashSet<Int>()
@@ -174,7 +177,7 @@ class PhotogrammetryEngine(
             }
         }
 
-        val need = max(6, (n * 0.4f).toInt())
+        val need = if (n < 6) max(2, n - 1) else max(6, (n * 0.4f).toInt())
         if (matchedPhotos.size < need) {
             throw ScanException(
                 "Only ${matchedPhotos.size} photos matched - need more overlap, retake from 90° and 270°"
