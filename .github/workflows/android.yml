@@ -165,8 +165,9 @@ jobs:
           cat > notes.md <<EOF
           Photo3D $version - 100% on-device 3D app for sculptors. Works in airplane mode. No server.
 
-          - **SCAN REAL SCULPTURE**: 40-photo CameraX capture with guide circle, angle dots, AUTO (every 9°) or MANUAL shutter, blur / light / overlap checks. OpenCV builds a closed mesh on the phone. Enter the real height, then export OBJ + STL + GLB in millimetres.
-          - **CREATE FROM 1 PHOTO (AI idea)**: Shap-E INT8 on ONNX Runtime, idea only, not for casting. If the model file is missing, a demo idea is shown and the app does not crash.
+          - **SCAN REAL SCULPTURE**: 40-photo CameraX capture (1 to 40 photos allowed) with guide circle, angle dots, AUTO (every 9°) or MANUAL shutter, blur / light / overlap checks. OpenCV builds a closed mesh on the phone. Enter the real height, then export OBJ + STL + GLB in millimetres.
+          - **UPLOAD PHOTOS**: pick 1 to 40 photos from your device and build the model with the same on-device Scan pipeline.
+          - **AI Idea from 1 photo**: Shap-E INT8 on ONNX Runtime, idea only, not for casting. If the model file is missing, a demo idea is shown and the app does not crash.
           - Viewer: rotate, zoom, wireframe toggle, measure tool (2 taps) in cm, share exports.
           - Test without a sculpture: Home -> "Demo: 40 test photos".
 
