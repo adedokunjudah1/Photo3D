@@ -291,7 +291,7 @@ fun ScanScreen(
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { onFinish(photos.map { it.absolutePath }) },
-                enabled = photos.size >= 12 && !busy && !demoBusy,
+                enabled = photos.size >= 1 && !busy && !demoBusy,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Pal.Gold, contentColor = Pal.GoldInk),
@@ -302,9 +302,9 @@ fun ScanScreen(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            if (photos.size < 12) {
+            if (photos.size < 40) {
                 Text(
-                    "Need at least 12 photos. 40 photos give the best cast. Demo button on Home gives 40 test photos.",
+                    "Take 1 to 40 photos. 40 photos give the best cast. Demo button on Home gives 40 test photos.",
                     color = Pal.TextMuted,
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
